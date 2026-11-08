@@ -1,0 +1,109 @@
+diff --git a/rust/src/lib.rs b/rust/src/lib.rs
+index bb7fe6e..c931984 100644
+--- a/rust/src/lib.rs
++++ b/rust/src/lib.rs
+@@ -123,6 +123,7 @@ pub mod telnet;
+ pub mod websocket;
+ pub mod enip;
+ pub mod pop3;
++pub mod applayeropcua;
+ pub mod applayertemplate;
+ pub mod rdp;
+ pub mod x509;
+diff --git a/src/app-layer-parser.c b/src/app-layer-parser.c
+index ab4a4a7..b111d2e 100644
+--- a/src/app-layer-parser.c
++++ b/src/app-layer-parser.c
+@@ -1811,6 +1811,7 @@ void AppLayerParserRegisterProtocolParsers(void)
+     SCRegisterLdapTcpParser();
+     SCRegisterLdapUdpParser();
+     SCRegisterMdnsParser();
++    SCRegisterOpcUaParser();
+     SCRegisterTemplateParser();
+     SCRfbRegisterParser();
+     SCMqttRegisterParser();
+diff --git a/src/app-layer-protos.h b/src/app-layer-protos.h
+index 2498c74..15f5cb8 100644
+--- a/src/app-layer-protos.h
++++ b/src/app-layer-protos.h
+@@ -64,6 +64,7 @@ enum AppProtoEnum {
+     ALPROTO_WEBSOCKET,
+     ALPROTO_LDAP,
+     ALPROTO_DOH2,
++    ALPROTO_OPCUA,
+     ALPROTO_TEMPLATE,
+     ALPROTO_RDP,
+     ALPROTO_HTTP2,
+diff --git a/src/app-layer.c b/src/app-layer.c
+index eab2877..4620ac2 100644
+--- a/src/app-layer.c
++++ b/src/app-layer.c
+@@ -1069,6 +1069,7 @@ static void AppLayerNamesSetup(void)
+     AppProtoRegisterProtoString(ALPROTO_LDAP, "ldap");
+     AppProtoRegisterProtoString(ALPROTO_DOH2, "doh2");
+     AppProtoRegisterProtoString(ALPROTO_MDNS, "mdns");
++    AppProtoRegisterProtoString(ALPROTO_OPCUA, "opcua");
+     AppProtoRegisterProtoString(ALPROTO_TEMPLATE, "template");
+     AppProtoRegisterProtoString(ALPROTO_RDP, "rdp");
+     AppProtoRegisterProtoString(ALPROTO_HTTP2, "http2");
+diff --git a/src/detect-engine-register.c b/src/detect-engine-register.c
+index da57662..f62f28e 100644
+--- a/src/detect-engine-register.c
++++ b/src/detect-engine-register.c
+@@ -771,6 +771,7 @@ void SigTableSetup(void)
+     SCDetectMqttRegister();
+     SCDetectRfbRegister();
+     SCDetectSipRegister();
++    SCDetectOpcUaRegister();
+     SCDetectTemplateRegister();
+     SCDetectLdapRegister();
+     SCDetectSdpRegister();
+diff --git a/src/output.c b/src/output.c
+index f870eec..b8af95d 100644
+--- a/src/output.c
++++ b/src/output.c
+@@ -975,6 +975,8 @@ void OutputRegisterRootLoggers(void)
+             ALPROTO_WEBSOCKET, (EveJsonSimpleTxLogFunc)SCWebSocketLoggerLog, NULL);
+     RegisterSimpleJsonApplayerLogger(ALPROTO_LDAP, (EveJsonSimpleTxLogFunc)SCLdapLoggerLog, NULL);
+     RegisterSimpleJsonApplayerLogger(ALPROTO_DOH2, (EveJsonSimpleTxLogFunc)AlertJsonDoh2, NULL);
++    RegisterSimpleJsonApplayerLogger(
++            ALPROTO_OPCUA, (EveJsonSimpleTxLogFunc)SCOpcUaLoggerLog, NULL);
+     RegisterSimpleJsonApplayerLogger(
+             ALPROTO_TEMPLATE, (EveJsonSimpleTxLogFunc)SCTemplateLoggerLog, NULL);
+     RegisterSimpleJsonApplayerLogger(ALPROTO_RDP, (EveJsonSimpleTxLogFunc)SCRdpToJson, NULL);
+@@ -1205,6 +1207,10 @@ void OutputRegisterLoggers(void)
+     OutputRegisterTxSubModule(LOGGER_JSON_TX, "eve-log", "JsonMdnsLog", "eve-log.template",
+             OutputJsonLogInitSub, ALPROTO_MDNS, JsonGenericDirPacketLogger, JsonLogThreadInit,
+             JsonLogThreadDeinit);
++    /* OpcUa JSON logger. */
++    OutputRegisterTxSubModule(LOGGER_JSON_TX, "eve-log", "JsonOpcUaLog", "eve-log.opcua",
++            OutputJsonLogInitSub, ALPROTO_OPCUA, JsonGenericDirPacketLogger, JsonLogThreadInit,
++            JsonLogThreadDeinit);
+     /* Template JSON logger. */
+     OutputRegisterTxSubModule(LOGGER_JSON_TX, "eve-log", "JsonTemplateLog", "eve-log.template",
+             OutputJsonLogInitSub, ALPROTO_TEMPLATE, JsonGenericDirPacketLogger, JsonLogThreadInit,
+diff --git a/suricata.yaml.in b/suricata.yaml.in
+index 42e15ad..f1a1d7e 100644
+--- a/suricata.yaml.in
++++ b/suricata.yaml.in
+@@ -177,6 +177,7 @@ outputs:
+         header: X-Forwarded-For
+ 
+       types:
++        - opcua
+         - alert:
+             # payload: yes             # enable dumping payload in Base64
+             # payload-buffer-size: 4 KiB  # max size of payload buffer to output in eve-log
+@@ -926,6 +927,12 @@ pcap-file:
+ app-layer:
+   # error-policy: ignore
+   protocols:
++    opcua:
++      enabled: yes
++      detection-ports:
++        dp: 4840
++      # Maximum number of live OPC UA transactions per flow
++      # max-tx: 256
+     telnet:
+       enabled: yes
+     rfb:

@@ -1,0 +1,26 @@
+# Правила OPC UA для проверки модуля (этап 3). Правила этапа 4 — добавлять сюда.
+# Ключевые слова модуля: opcua.msg_type, opcua.service, opcua.status,
+# opcua.security_mode, opcua.identity_token (числа или имена),
+# opcua.security_policy, opcua.endpoint_url (буферы для content/pcre),
+# app-layer-event:opcua.<событие>.
+
+# Канал открыт без защиты: политика None в OpenSecureChannel.
+alert opcua any any -> any any (msg:"OPCUA OpenSecureChannel with SecurityPolicy None"; flow:to_server; opcua.msg_type:OPN; opcua.security_policy; content:"#None"; endswith; sid:9000001; rev:1;)
+
+# Запись значения (Write) — команда управления.
+alert opcua any any -> any any (msg:"OPCUA Write request"; flow:to_server; opcua.service:Write; sid:9000002; rev:1;)
+
+# Вызов метода (Call).
+alert opcua any any -> any any (msg:"OPCUA Call request"; flow:to_server; opcua.service:712; sid:9000003; rev:1;)
+
+# Анонимный вход в ActivateSession.
+alert opcua any any -> any any (msg:"OPCUA ActivateSession with Anonymous identity token"; flow:to_server; opcua.service:ActivateSession; opcua.identity_token:Anonymous; sid:9000004; rev:1;)
+
+# Ответ с ошибкой (ServiceResult из диапазона Bad_*).
+alert opcua any any -> any any (msg:"OPCUA bad ServiceResult in response"; flow:to_client; opcua.status:>=0x80000000; sid:9000005; rev:1;)
+
+# Hello с буферами меньше допустимого минимума.
+alert opcua any any -> any any (msg:"OPCUA Hello with undersized buffers"; flow:to_server; app-layer-event:opcua.buffer_too_small; sid:9000006; rev:1;)
+
+# Негативная проверка: HistoryUpdate стенд не использует — правило срабатывать не должно.
+alert opcua any any -> any any (msg:"OPCUA HistoryUpdate request (should not fire on the stand)"; flow:to_server; opcua.service:HistoryUpdate; sid:9000099; rev:1;)

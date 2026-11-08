@@ -1,6 +1,11 @@
 __pycache__/
 *.pcap
 *.pcapng
+# запись цикла стенда для оффлайн-проверки Suricata — хранится
+!stand/suricata/test/stand-cycle.pcap
 
 # собранные PDF отчётов БДЗ (итоговые копии лежат в Dropbox)
 report/**/*.pdf
+
+# логи Suricata на стенде
+stand/suricata/logs/

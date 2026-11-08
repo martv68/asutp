@@ -24,6 +24,40 @@ services:
       ics:
         ipv4_address: 172.28.0.20
 
+  # Suricata 8.0.5 с модулем OPC UA (этап 3). Слушает интерфейс сервера, как
+  # capture.sh. Запуск: docker compose --profile ids up -d suricata
+  suricata:
+    build: ./suricata
+    image: suricata-opcua
+    container_name: opcua-suricata
+    profiles: ["ids"]
+    network_mode: "service:opcua-server"
+    depends_on:
+      - opcua-server
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - SYS_NICE
+    environment:
+      TZ: MSK-3
+    volumes:
+      - ./suricata/rules:/etc/suricata/rules:ro
+      - ./suricata/logs:/var/log/suricata
+    command:
+      - -c
+      - /etc/suricata/suricata.yaml
+      - -S
+      - /etc/suricata/rules/opcua.rules
+      - --set
+      - vars.address-groups.HOME_NET=[172.28.0.0/24]
+      # трафик контейнеров идёт с выгруженными на ядро контрольными суммами —
+      # без этого флага поток не собирается и парсер ничего не видит
+      - -k
+      - none
+      - -i
+      - eth0
+      - -v
+
 networks:
   ics:
     ipam:
