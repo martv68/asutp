@@ -16,11 +16,11 @@
 - `#let stage = 5` — все разделы + заключение, сдача до 16 недели.
 
 ## Сборка
-Из папки `report/`:
+Из папки `report/` (параметр `--root ..` разрешает включить текст правил из `stand/suricata/rules/opcua.rules`):
 
 ```sh
-typst compile report.typ report.pdf
-typst watch report.typ report.pdf
+typst compile --root .. report.typ report.pdf
+typst watch --root .. report.typ report.pdf
 ```
 
 ## Имя PDF при сдаче

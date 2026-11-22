@@ -1,261 +1,446 @@
-# Демонстрация этапа 3: Suricata с модулем OPC UA
+# Демонстрация OPC UA и Suricata для итогового отчёта
 
-Что показываем: Suricata зарегистрировала парсер OPC UA, разбирает живой
-трафик стенда в `eve.json`, правила на ключевых словах модуля срабатывают.
-Формат для этапа 4 тот же: «передано сообщение — перехвачено Suricata —
-сработало / не сработало правило».
+Этот файл — инструкция для ручного прогона. Docker, Suricata и тестовые
+скрипты его не читают. Методичка требует демонстрацию и итоговый PDF с
+примерами из консоли, логов и Wireshark. Отдельный файл demo.md методичкой
+не установлен. Он помогает повторить показ и собрать согласованные материалы.
 
-Все команды ниже выполняются из папки `stand/` репозитория (там лежит
-`docker-compose.yml`), в каждом терминале сначала `cd` туда. Команды с
-приглашением `opcua>` вводятся внутри клиента, не в shell.
+Сценарий рассчитан на Windows-хост, Debian-ВМ Vagrant/VirtualBox и уже
+собранные образы. Команды в блоках PowerShell выполняются на Windows,
+команды sh — в Debian. Команды из блоков text с приглашением opcua>
+вводятся в консоли клиента без самого приглашения.
 
-## Подготовка (заранее)
+## 1. Здесь происходит запуск стенда — уже выполнено
 
-Из `stand/`:
+Подготовлено 22 ноября 2026 года. ВМ запущена, общая папка подключена,
+сервер, клиент и Suricata работают. Сервер принимает подключения на 4840,
+парсер зарегистрирован, все десять правил загружены без ошибок.
+Проверено наличие tcpdump в контейнере Suricata.
+При завершении подготовки fast.log пустой, демонстрационные OPC UA-запросы
+ещё предстоит выполнить после начала захвата в Wireshark.
 
-```sh
-cd ~/projects/asutp/stand                # путь к репозиторию — свой
-docker compose build                    # сервер и клиент
-docker compose build suricata           # 10–15 минут
-docker pull nicolaka/netshoot           # если нужен Wireshark, как на этапе 2
-```
+Старые логи сохранены в stand/suricata/logs-before-demo-20261122-140315.
+Новые логи создаются в stand/suricata/logs.
+Эта отметка относится к текущему запуску. Если ВМ выключена, возобновите
+её через vagrant up --no-provision, затем внутри Debian из /opt/asutp-stand
+выполните sudo docker compose --profile ids up -d --no-build.
 
-Перед показом очистить логи от прошлых прогонов, иначе в `fast.log` будут
-старые алерты (из `stand/`, при остановленной Suricata; на Linux — с `sudo`,
-каталог принадлежит root):
+Соответствие путей:
 
-```sh
-rm -f suricata/logs/*
-```
+| Debian | Windows |
+|---|---|
+| /opt/asutp-stand | D:\labs\asutp\stand |
+| /opt/asutp-stand/suricata/logs | D:\labs\asutp\stand\suricata\logs |
 
-Если хочется показать рядом Wireshark, как на этапе 2: пятый терминал,
-`./capture.sh` из `stand/`, фильтр `opcua`. Он слушает тот же `eth0`, что и
-Suricata, поэтому кадр `WriteRequest` в Wireshark и запись `service: Write` в
-eve.json появляются одновременно.
+## 2. Открыть терминалы и вывести данные для скриншотов
 
-## Раскладка
+Откройте четыре терминала Windows. В каждом подключитесь:
 
-```
-┌──────────────────────┬──────────────────────┐
-│ Терминал 1: клиент   │ Терминал 3: fast.log │
-├──────────────────────┼──────────────────────┤
-│ Терминал 2: сервер   │ Терминал 4: eve.json │
-└──────────────────────┴──────────────────────┘
-```
+~~~powershell
+Set-Location D:\Containers\Linux\debian-docker
+vagrant ssh
+~~~
 
-## Шаг 1. Запустить стенд и Suricata
+В каждом терминале Debian перейдите в общий каталог:
 
-Терминал 2, из `stand/`:
+~~~sh
+cd /opt/asutp-stand
+~~~
 
-```sh
-docker compose up
-```
+Терминал 1 будет консолью клиента. До начала захвата в Wireshark
+используйте его для двух скриншотов подготовки.
 
-Любой другой терминал, из `stand/` (потом можно свернуть):
+СКРИНШОТ suricata_registered.png — регистрация парсера и загрузка десяти
+правил. Выведите текущий журнал Suricata, без строк старых запусков:
 
-```sh
-docker compose --profile ids up -d suricata
-docker compose logs suricata | grep -E "opcua|af-packet|Engine started"
-```
+~~~sh
+  grep -E 'parser registered|rules successfully loaded|Engine started' suricata/logs/suricata.log
+~~~
 
-Ожидаемо:
+СКРИНШОТ suricata_yaml.png — enabled: yes и порт 4840:
 
-```
-Notice: opcua: Rust opcua parser registered.
-Notice: threads: Threads created -> W: 6 FM: 1 FR: 1   Engine started.
-```
+~~~sh
+sudo docker compose exec -T suricata sh -c 'grep -A 6 "^    opcua:" /etc/suricata/suricata.yaml'
+~~~
 
-(`W:` — число рабочих потоков, равно числу ядер.)
+Оба снимка пригодятся для раздела 3 отчёта.
 
-Рассказать: это Suricata 8.0.5, собранная из исходников с добавленным
-Rust-парсером `opcua` (файлы `patch/applayeropcua/`); она слушает `eth0`
-сервера. Строка о регистрации парсера — требование методички (рис. 9).
+В терминале 2 включите вывод сервера:
 
-Терминал 3 и 4, из `stand/` (логи лежат в `stand/suricata/logs/`):
+~~~sh
+sudo docker compose logs -f --tail 0 opcua-server
+~~~
 
-```sh
-tail -f suricata/logs/fast.log
-tail -f suricata/logs/eve.json | grep --line-buffered '"event_type":"opcua"' \
-  | jq -c '.opcua | {msg_type, service, request_id, status, token: .request.identity_token, policy: .request.security_policy}'
-```
+В терминале 3 включите алерты:
 
-Пока пусто: трафика нет.
+~~~sh
+tail -n 0 -f suricata/logs/fast.log
+~~~
 
-## Шаг 2. Клиент: `endpoints`
+В терминале 4 включите подробные события:
 
-Терминал 1, из `stand/`; после первой команды открывается консоль клиента,
-дальнейшие шаги вводятся в ней:
+~~~sh
+tail -n 0 -f suricata/logs/eve.json
+~~~
 
-```sh
-docker compose exec opcua-client python client.py
+eve.json содержит по одному JSON-объекту на строку. event_type=opcua —
+разобранная транзакция, alert — алерт, anomaly — ошибка формата.
+Для отдельного скриншота после действия можно остановить tail через Ctrl+C
+и вывести последнюю нужную транзакцию в читаемом виде:
+
+~~~sh
+grep '"event_type":"opcua"' suricata/logs/eve.json | tail -n 1 | python3 -m json.tool
+~~~
+
+Вывод может появляться с небольшой задержкой. При сопоставлении сообщений
+используйте время, TCP-порты, сервис и request_id.
+
+## 3. Подключить Wireshark на Windows через SSH
+
+На Windows откройте Wireshark. На стартовой странице найдите SSH remote
+capture (sshdump). Если интерфейса нет, запустите установщик Wireshark в
+режиме изменения компонентов и включите SSH remote capture/sshdump.
+Название раздела зависит от версии установщика.
+
+Откройте настройки SSH remote capture кнопкой рядом с интерфейсом.
+Заполните:
+
+| Поле | Значение |
+|---|---|
+| Remote SSH server address | 127.0.0.1 |
+| Remote SSH server port | 2222 |
+| Remote SSH server username | vagrant |
+| Path to SSH private key | C:\Users\ekate\.vagrant.d\boxes\debian-docker\0\amd64\virtualbox\vagrant_private_key |
+| SSH key passphrase | пусто, если вы сами не задавали пароль ключу |
+| Remote capture command selection | Other, если такой переключатель есть |
+| Gain capture privilege | none, sudo уже включён в команду ниже |
+
+При выборе ключа в диалоге Windows вставьте полный путь из таблицы в поле «Имя файла», без кавычек, и нажмите «Открыть». Если выбран фильтр расширений, переключите его на «Все файлы (*.*)» — имя ключа не имеет расширения. Можно также вставить путь прямо в поле Path to SSH private key в настройках sshdump.
+
+В Remote capture command вставьте одну строку:
+
+~~~sh
+~~~
+
+tcpdump уже установлен в нашем образе Suricata. Контейнер opcua-suricata
+использует сетевое пространство opcua-server, поэтому eth0 здесь видит обмен
+сервера и клиента. Обычный eth0 самой Debian-ВМ относится к другой сети.
+
+Команда выполняется на Debian, а поток PCAP передаётся в Wireshark по SSH.
+Флаг -U передаёт пакеты по мере появления, -s 0 сохраняет пакет целиком,
+-w - направляет двоичные данные в stdout. Параметр -t для docker exec не нужен.
+
+Документация полей и пользовательской команды:
+https://www.wireshark.org/docs/man-pages/sshdump.html
+
+Нажмите Start. Если Wireshark предлагает проверить SSH fingerprint,
+сверьте его с результатом внутри Debian:
+
+~~~sh
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+~~~
+
+В Wireshark установите фильтр отображения:
+
+~~~text
+tcp.port == 4840
+~~~
+
+Он сохраняет в списке и TCP-обмен, и некорректные сообщения. Для просмотра
+только успешно распознанных OPC UA можно временно использовать opcua.
+Выберите View → Time Display Format → Time of Day. Для наших контейнеров
+время установлено московское. При сравнении с eve.json учитывайте +0300.
+
+Пока клиент не подключён, пакетов OPC UA может не быть. Пробный захват
+начинайте до endpoints/connect, чтобы сохранить начало соединения.
+
+Этот вариант SSH-захвата описан по документации Wireshark и конфигурации
+контейнеров. GUI-настройку на данном Windows-хосте ещё нужно проверить.
+
+### Если живой SSH-захват не запускается
+
+Проверьте в отдельном терминале Debian:
+
+~~~sh
+sudo -n docker exec opcua-suricata tcpdump --version
+sudo docker compose --profile ids ps
+~~~
+
+Ошибка sudo означает, что команда не выполнилась без запроса пароля.
+Проверьте также параметры SSH и путь к ключу. Если после смены Wi-Fi
+vagrant ssh перестал работать, проверьте подключение ВМ.
+
+Для подготовки отчёта доступна запись PCAP в общую папку.
+В дополнительном терминале Debian запустите перед клиентом:
+
+~~~sh
+sudo docker exec opcua-suricata tcpdump -U -n -s 0 -i eth0 -w /var/log/suricata/demo.pcap 'tcp port 4840'
+~~~
+
+Оставьте команду работать, выполните демонстрацию в других терминалах.
+После неё нажмите Ctrl+C и откройте на Windows файл
+D:\labs\asutp\stand\suricata\logs\demo.pcap в Wireshark.
+Это запись того же прогона, по которому сформированы логи.
+Для защиты этапа 2 методичка требует захват в реальном времени, поэтому
+перед защитой проверьте именно живой вариант.
+
+## 4. Открыть клиент и показать обнаружение сервера
+
+В терминале 1 Debian:
+
+~~~sh
+sudo docker compose exec opcua-client python client.py
+~~~
+
+В клиенте:
+
+~~~text
 opcua> endpoints
-```
+~~~
 
-- Лог Suricata (`docker compose logs suricata`): `opcua: protocol detected by HELF header`.
-- eve.json: четыре транзакции — `HEL`, `OPN OpenSecureChannel`,
-  `MSG GetEndpoints`, `CLO CloseSecureChannel`.
-- fast.log: `OPCUA OpenSecureChannel with SecurityPolicy None` (sid 9000001).
+Ожидается:
 
-Показать: Suricata собрала пару запрос — ответ по RequestId и увидела в `OPN`
-URI политики `…#None`. Правило написано на буфере `opcua.security_policy`.
+- клиент выводит GetEndpoints и конечную точку с политикой None;
+- Wireshark показывает HEL → ACK → OPN, GetEndpointsRequest/Response, CLO;
+- fast.log содержит SID 1000001 и 1000007;
+- eve.json содержит транзакции HEL, OPN, GetEndpoints и CLO.
 
-## Шаг 3. `connect`
+СКРИНШОТ rule_01.png — OPN с SecurityPolicyUri, заканчивающимся на #None,
+и алерт 1000001.
+СКРИНШОТ rule_07.png — GetEndpointsRequest и алерт 1000007.
+Для каждого примера покажите также команду клиента. Можно сделать два
+снимка с общим временем/портами и связать их подписями в отчёте.
 
-```
+## 5. Подключиться и показать анонимный маркер
+
+~~~text
 opcua> connect
-```
+~~~
 
-- eve.json: `HEL`, `OPN`, `CreateSession`, `ActivateSession` с
-  `token: "Anonymous"`, затем `Read`, `TranslateBrowsePathsToNodeIds`, `Browse`.
-- fast.log: снова sid 9000001 (новый канал) и
-  `OPCUA ActivateSession with Anonymous identity token` (sid 9000004).
+В Wireshark найдите ActivateSessionRequest и раскройте UserIdentityToken.
+Ожидается AnonymousIdentityToken. В fast.log появится SID 1000004.
+В eve.json поле request.identity_token равно Anonymous.
 
-Показать: тип маркера пользователя модуль достаёт из тела ActivateSession
-(ключевое слово `opcua.identity_token`).
+СКРИНШОТ rule_04.png — ActivateSessionRequest с маркером и алерт 1000004.
+При подключении клиент также выполняет служебные Read, TranslateBrowsePaths
+и Browse. Это нужно учитывать в последующей проверке порога Browse.
 
-## Шаг 4. `read Counter` — правило не срабатывает
+## 6. Показать чтение и отсутствие алерта
 
-```
+~~~text
 opcua> read Counter
-```
+~~~
 
-- eve.json: `MSG Read`, `status: "0x00000000"`.
-- fast.log: ничего нового.
+Повторите чтение через несколько секунд. Значение увеличивается.
+В Wireshark — ReadRequest/ReadResponse. В eve.json — Read, статус Good.
+Новых алертов от самого чтения не ожидается.
 
-Показать: чтение разобрано и залогировано, но правил на `Read` нет — это
-«не отработка» в терминах задания.
+СКРИНШОТ stand_console.png — клиент и сервер с одним и тем же прочитанным
+значением. Снимайте сразу после команды, пока строки видны в обоих окнах.
+СКРИНШОТ stand_wireshark.png — соответствующий ReadRequest/ReadResponse.
+Для подтверждения отсутствия алерта покажите разобранную транзакцию Read
+и текущий fast.log с последней более ранней записью.
+СКРИНШОТ read_no_alert.png — этот отрицательный пример для раздела 4.
 
-## Шаг 5. `write Setpoint 42.5` и `call Reset` — срабатывают
+## 7. Показать запись и вызов метода
 
-```
+~~~text
 opcua> write Setpoint 42.5
+opcua> read Setpoint
+opcua> write Enabled true
 opcua> call Reset
-```
+opcua>
+~~~
 
-- eve.json: `MSG Write` (при первой записи перед ним ещё `Read` DataType), `MSG Call`.
-- fast.log: `OPCUA Write request` (sid 9000002), `OPCUA Call request` (sid 9000003).
+Первая запись в узел может сопровождаться служебным Read его DataType.
 
-Показать: правила на `opcua.service:Write` и `opcua.service:712` — одно по
-имени, другое по номеру; это команды управления процессом.
+Для Write ожидается SID 1000002. Раскройте в Wireshark WriteRequest,
+NodesToWrite, NodeId и значение 42.5. Read Setpoint подтверждает результат.
+Для Call ожидается SID 1000003. В CallRequest видны объект Device и метод Reset.
+Счётчик после вызова становится маленьким и продолжает расти.
 
-## Шаг 6. `write Counter 5` — отказ по узлу
+СКРИНШОТ rule_02.png — команда записи, значение в WriteRequest, алерт 1000002.
+СКРИНШОТ rule_03.png — вызов Reset, CallRequest и алерт 1000003.
+Эти снимки подходят также для описания технологического процесса в разделе 2.
 
-```
+### Дополнительный пример отказа в записи
+
+~~~text
 opcua> write Counter 5
-```
+~~~
 
-- Клиент и сервер: `BadUserAccessDenied`.
-- eve.json: `MSG Write`, `status: "0x00000000"`.
-- fast.log: только `OPCUA Write request` (sid 9000002).
+Ожидается BadUserAccessDenied у клиента, алерт 1000002 на попытку записи.
+В данном ответе WriteResponse общий ServiceResult может быть Good,
+а отказ находится в Results по отдельному узлу. Тогда SID 1000005
+на этот ответ не срабатывает. В отчёте различайте эти два уровня результата.
+При необходимости снимите write_denied.png с раскрытым Results.
 
-Показать: сервис Write как таковой выполнен успешно (ServiceResult Good),
-а отказ `Bad_UserAccessDenied` (`0x801f0000`) лежит в массиве результатов по
-узлам внутри тела ответа — его видно в Wireshark (`WriteResponse → Results`).
-Модуль извлекает код результата всего сервиса (`opcua.status`), поэтому
-правило на плохой ServiceResult срабатывает на отказ всего сервиса —
-следующий шаг.
+## 8. Проверить порог частоты Browse
 
-## Шаг 7. Подписка
+Оставьте сеанс открытым. Подождите минимум 12 секунд после последнего Browse,
+включая автоматически отправленный при connect. Затем:
 
-```
+~~~text
+opcua> browse
+~~~
+
+Один Browse разбирается и появляется в Wireshark/eve.json.
+SID 1000008 при чистом окне счётчика не ожидается.
+При необходимости снимите browse_no_alert.png.
+
+Снова подождите минимум 12 секунд. Введите пять команд browse подряд
+в пределах десяти секунд:
+
+~~~text
+opcua> browse
+opcua> browse
+opcua> browse
+opcua> browse
+opcua> browse
+~~~
+
+Должен появиться SID 1000008. Порог установлен на пять запросов с одного IP
+за десять секунд, с ограничением частоты алертов.
+СКРИНШОТ rule_08.png — серия BrowseRequest и алерт 1000008.
+Так показывается отличие единичного просмотра от частого перечисления узлов.
+
+## 9. Попробовать добавить узел
+
+Откройте дополнительный терминал Debian, перейдите в /opt/asutp-stand.
+Следующий блок отправляет AddNodes через установленную библиотеку asyncua:
+
+~~~sh
+sudo docker compose exec -T opcua-client python - <<'PY'
+from asyncua.sync import Client
+from asyncua.ua import UaStatusCodeError
+
+with Client("opc.tcp://opcua-server:4840/") as client:
+    namespace = client.get_namespace_index("urn:bdz:opcua:stand")
+    try:
+        client.nodes.objects.add_folder(namespace, "RulesCheckFolder")
+    except UaStatusCodeError as error:
+        print(f"AddNodes rejected: {error}")
+PY
+~~~
+
+На текущем сервере ожидается BadUserAccessDenied. Изменение адресного
+пространства требует административных прав. В fast.log ожидаются
+SID 1000009 на запрос и 1000005 на общий ошибочный ответ ServiceFault.
+Новый сеанс также может дать алерты 1000001 и 1000004.
+
+СКРИНШОТ rule_09.png — AddNodesRequest, ответ ServiceFault и алерт 1000009.
+Этот тест фиксирует попытку изменения структуры. Результат операции
+описывается отдельно по ответу сервера.
+
+## 10. Отправить некорректные сообщения
+
+В дополнительном терминале Debian:
+
+~~~sh
+sudo docker compose cp suricata/test/send_bad_hello.py opcua-client:/tmp/
+sudo docker compose exec -T opcua-client python /tmp/send_bad_hello.py
+~~~
+
+Скрипт последовательно выполняет четыре случая:
+
+| Случай | Что отправлено | Ожидаемый результат |
+|---|---|---|
+| 1 | Hello с буферами 1024 байта | buffer_too_small, SID 1000006 |
+| 2 | Корректный Hello, затем неизвестный заголовок XXXF | invalid_header в anomaly, отдельного правила на это событие нет |
+| 3 | Корректный Hello, затем MSG с MessageSize=12 | invalid_message_size, SID 1000010 |
+| 4 | Hello, OPN и Read без активированного сеанса | ServiceFault BadUserAccessDenied, SID 1000005 |
+
+В случаях 2 и 3 правильный Hello нужен для первоначального распознавания
+протокола. Wireshark может обозначить последующее сообщение как malformed
+или показать его как TCP data. Сохраните фильтр tcp.port == 4840.
+Для удобства выберите Hello нужного соединения и примените Conversation
+Filter → TCP, либо используйте tcp.stream == N, где N взят у этого соединения.
+
+Для случая 1 раскройте Hello, поля ReceiveBufferSize и SendBufferSize.
+Оба равны 1024. Модуль проверяет порог 8192. Это соответствует нашему
+стенду с политикой None. В модуле не учтено исключение для ECC-политик,
+при которых спецификация допускает 1024 байта.
+
+СКРИНШОТ rule_06.png — Hello с размерами 1024 и алерт 1000006.
+Для случая 3 покажите байты MSGF и MessageSize=12. Минимум для MSG
+в нашем парсере — 24 байта.
+СКРИНШОТ rule_10.png — некорректный MSG, событие и алерт 1000010.
+Для случая 4 раскройте ServiceFault и ServiceResult 0x801f0000.
+СКРИНШОТ rule_05.png — запрос без сеанса, ответ и алерт 1000005.
+
+Для читаемого вывода последней аномалии:
+
+~~~sh
+grep '"event_type":"anomaly"' suricata/logs/eve.json | tail -n 1 | python3 -m json.tool
+~~~
+
+Для вывода всех десяти алертов:
+
+~~~sh
+grep -E '\[1:10000(0[1-9]|10):1\]' suricata/logs/fast.log
+~~~
+
+Если каких-то SID нет, повторите соответствующий шаг. Наличие записи
+в eve.json подтверждает, что нужный запрос действительно увидела Suricata.
+
+## 11. Подписка для описания возможностей стенда
+
+В основном клиенте:
+
+~~~text
 opcua> sub Counter
+~~~
+
+Подождите 3–5 секунд. В консоли появляются значения, в Wireshark —
+CreateSubscription, CreateMonitoredItems и Publish. Затем:
+
+~~~text
 opcua> unsub
-```
-
-- eve.json: `CreateSubscription`, `CreateMonitoredItems`, затем поток
-  `Publish` раз в секунду со статусом Good; после `unsub` —
-  `DeleteSubscriptions`. Последний `Publish`, отправленный до удаления
-  подписки, сервер либо оставляет без ответа (тогда он запишется при
-  `disconnect` со `status: null`), либо отвечает `ServiceFault`
-  `0x80790000` (Bad_NoSubscription) — зависит от порядка сообщений.
-- fast.log: обычно ничего нового; если пришёл ServiceFault — sid 9000005.
-
-Показать: механизм подписки виден как поток транзакций `Publish`, каждая —
-пара запрос и ответ по RequestId.
-
-## Шаг 8. Кривые сообщения — события формата и ServiceFault
-
-Отдельный терминал, из `stand/` (клиент в терминале 1 не закрывать; скрипт
-копируется в контейнер клиента — так работает и в PowerShell):
-
-```sh
-docker compose cp suricata/test/send_bad_hello.py opcua-client:/tmp/
-docker compose exec opcua-client python /tmp/send_bad_hello.py
-```
-
-Скрипт открывает четыре соединения: Hello с маленькими буферами, мусор после
-Hello, Hello и MSG с неверным размером, и наконец Read без открытого сеанса
-(Hello, OpenSecureChannel, ReadRequest с пустым AuthenticationToken).
-
-- fast.log: `OPCUA Hello with undersized buffers` (sid 9000006),
-  `OPCUA OpenSecureChannel with SecurityPolicy None` (sid 9000001) и
-  `OPCUA bad ServiceResult in response` (sid 9000005).
-- eve.json, `event_type: anomaly`: `opcua.buffer_too_small`,
-  `opcua.invalid_header`, `opcua.invalid_message_size`.
-- eve.json, `event_type: opcua`: транзакция `Read` со `status: "0x801f0000"`
-  — сервер ответил `ServiceFault` (в ответе `type_id: 397`).
-
-Показать: `opcua.status` смотрит на ServiceResult ответа, правило написано
-как `opcua.status:>=0x80000000` — любой код из диапазона Bad. Запрос сервиса
-без сеанса — одна из угроз из раздела 1 отчёта.
-
-Посмотреть события (из `stand/`):
-
-```sh
-grep '"event_type":"anomaly"' suricata/logs/eve.json | jq -c '.anomaly'
-```
-
-Показать: модуль проверяет формат и выдаёт события, на которые пишутся
-правила через `app-layer-event:opcua.<имя>`.
-
-## Шаг 9. `disconnect`, `quit`
-
-```
 opcua> disconnect
 opcua> quit
-```
+~~~
 
-eve.json: `CloseSession`, `CLO`.
+Последний Publish при удалении подписки иногда получает ServiceFault
+BadNoSubscription и даёт SID 1000005. Это ожидаемый возможный результат
+порядка завершения запросов. Для основного доказательства правила 5
+используйте воспроизводимый запрос без сеанса из шага 10.
+При необходимости снимите stand_subscription.png для раздела 2.
 
-## Оффлайн-вариант (если стенд не поднимается)
+## 12. Сохранить материалы и завершить
 
-Из `stand/`; поднимется только контейнер сервера (он нужен сети), результат
-пишется в `stand/suricata/logs/`:
+Остановите захват кнопкой Stop в Wireshark и сохраните его через
+File → Save As, например в D:\labs\asutp\stand\suricata\logs\demo.pcapng.
+Если использовали запись внутри контейнера, остановите tcpdump через Ctrl+C.
 
-```sh
-docker compose run --rm -v "$PWD/suricata/test:/pcap" suricata \
-  -c /etc/suricata/suricata.yaml -S /etc/suricata/rules/opcua.rules -k none \
-  -r /pcap/stand-cycle.pcap -l /var/log/suricata
-cat suricata/logs/fast.log
-```
+Скриншоты сохраняйте в D:\labs\asutp\report\assets. Нужные доказательства
+можно распределить по нескольким изображениям с понятными подписями.
+Для каждого правила в отчёте укажите команду/тест, ожидаемый SID,
+фактический результат и кадр из того же TCP-соединения. Состояние текущего
+fast.log должно соответствовать этому прогону с SID 1000001–1000010.
 
-`stand/suricata/test/stand-cycle.pcap` — запись одного цикла `client.py --auto`,
-хранится в git. Записать заново при работающем стенде (из `stand/`,
-по образцу `capture.sh`; во втором терминале запустить
-`docker compose exec opcua-client python client.py --auto`, через полминуты
-остановить запись `Ctrl+C`):
+Минимальный перечень иллюстраций:
 
-```sh
-docker run --rm --net container:opcua-server -v "$PWD/suricata/test:/cap" \
-  nicolaka/netshoot tcpdump -i eth0 -w /cap/stand-cycle.pcap 'tcp port 4840'
-```
+| Материал | Раздел отчёта |
+|---|---|
+| stand_console.png, stand_wireshark.png | 2, описание стенда |
+| suricata_registered.png, suricata_yaml.png | 3, модуль |
+| rule_01.png — rule_10.png | 4, десять правил |
+| read_no_alert.png, при необходимости browse_no_alert.png | 4, отрицательные проверки |
 
-## Завершение
+В Debian остановите просмотр логов через Ctrl+C, затем:
 
-В клиенте `quit`, затем из `stand/`:
+~~~sh
+cd /opt/asutp-stand
+sudo docker compose --profile ids stop
+~~~
 
-```sh
-docker compose --profile ids down
-```
+В PowerShell Windows:
 
-## Если что-то не так
+~~~powershell
+Set-Location D:\Containers\Linux\debian-docker
+vagrant halt
+~~~
 
-- В `fast.log` пусто, в `eve.json` нет `opcua`: Suricata запущена после
-  клиента — для соединений, подхваченных с середины, прикладной уровень не
-  запускается (`stream.midstream: no`). Выполнить в клиенте `disconnect` и
-  `connect` заново.
-- `docker compose logs suricata` ругается на правило: ошибка в
-  `rules/opcua.rules`, строка указана в сообщении; после правки —
-  `docker compose --profile ids restart suricata`.
-- Suricata видит пакеты, но ничего не разбирает: проверить, что в команде
-  контейнера есть `-k none` (контрольные суммы).
+Логи и захват сохранятся в общей папке на Windows. По завершении этой
+инструкции останется перенести текст и иллюстрации в разделы 2–4 Typst,
+обновить введение и заключение, установить stage = 5 и собрать итоговый PDF.

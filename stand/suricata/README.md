@@ -180,7 +180,7 @@ None, тела сообщений `MSG` зашифрованы. Модуль ч�
 Правило Suricata — одна строка. Разберём первое правило из `rules/opcua.rules`:
 
 ```
-alert opcua any any -> any any (msg:"OPCUA OpenSecureChannel with SecurityPolicy None"; flow:to_server; opcua.msg_type:OPN; opcua.security_policy; content:"#None"; endswith; sid:9000001; rev:1;)
+alert opcua any any -> any any (msg:"OPCUA OpenSecureChannel with SecurityPolicy None"; flow:to_server; opcua.msg_type:OPN; opcua.security_policy; content:"#None"; endswith; sid:1000001; rev:1;)
 ```
 
 | Часть | Смысл |
@@ -222,7 +222,7 @@ TransferSubscriptions, DeleteSubscriptions.
 
 **События формата.** Когда модуль видит сообщение, нарушающее формат OPC UA,
 он ставит на транзакцию событие. На событие пишется правило через
-`app-layer-event:opcua.<имя>;` (пример — sid 9000006 в `rules/opcua.rules`).
+`app-layer-event:opcua.<имя>;` (пример — sid 1000006 в `rules/opcua.rules`).
 Такие сообщения настоящий клиент не шлёт, поэтому событие само по себе
 признак атаки или сломанного ПО.
 
