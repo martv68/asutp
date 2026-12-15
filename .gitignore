@@ -10,3 +10,6 @@ report/**/*.pdf
 # логи Suricata на стенде
 stand/suricata/logs/
 stand/suricata/logs-before-demo-*/
+
+# системный мусор
+.DS_Store
